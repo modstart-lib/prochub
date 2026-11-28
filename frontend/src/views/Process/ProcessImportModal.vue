@@ -3,6 +3,7 @@ import { Modal, Radio, RadioGroup, Tag } from 'ant-design-vue'
 import { computed, ref, watch } from 'vue'
 import type { ProcessImportCandidate, ProcessImportMode, ProcessImportPreview } from '../../stores/app'
 import { useAppStore } from '../../stores/app'
+import { formatArgs } from '../../utils/args'
 
 const props = defineProps<{
   visible: boolean
@@ -47,8 +48,8 @@ const invalidCount = computed(() => {
 })
 
 const commandText = (item: ProcessImportCandidate) => {
-  const args = item.definition.args || []
-  return [item.definition.command, ...args].filter(Boolean).join(' ')
+  const parts = [item.definition.command, ...(item.definition.args || [])].filter(Boolean)
+  return formatArgs(parts)
 }
 
 // Validation codes come from the backend so the dialog stays localized.

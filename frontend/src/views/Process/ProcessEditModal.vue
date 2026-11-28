@@ -5,6 +5,7 @@ import { reactive, ref, watch } from 'vue'
 import { process as ProcessModels } from '../../../wailsjs/go/models'
 import { trackVisit } from '../../services/analytics'
 import { useAppStore, type ProcessItem } from '../../stores/app'
+import { formatArgs, parseArgs } from '../../utils/args'
 import { testActionSet } from '../../utils/test'
 import ProcessFormTabs, { type ProcessForm } from './ProcessFormTabs.vue'
 
@@ -53,7 +54,7 @@ const hydrateForm = (process: ProcessItem | null) => {
 
   form.name = process.name
   form.command = process.command
-  form.args = process.args.join(' ')
+  form.args = formatArgs(process.args || [])
   form.workingDir = process.workingDir
   form.autoStart = process.autoStart
   form.restartPolicy = process.restartPolicy
@@ -80,7 +81,7 @@ const handleOk = async () => {
     }
   })
 
-  const argsArray = form.args ? form.args.split(' ').filter(arg => arg.trim()) : []
+  const argsArray = parseArgs(form.args)
 
   const definition = new ProcessModels.Definition({
     id: processId,

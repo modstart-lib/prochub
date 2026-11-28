@@ -4,6 +4,7 @@ import { reactive, ref, watch } from 'vue'
 import { process as ProcessModels } from '../../../wailsjs/go/models'
 import { trackVisit } from '../../services/analytics'
 import { useAppStore } from '../../stores/app'
+import { parseArgs } from '../../utils/args'
 import { testActionSet } from '../../utils/test'
 import ProcessFormTabs, { type ProcessForm } from './ProcessFormTabs.vue'
 
@@ -80,7 +81,7 @@ const handleOk = async () => {
     }
   })
 
-  const argsArray = form.args ? form.args.split(' ').filter(arg => arg.trim()) : []
+  const argsArray = parseArgs(form.args)
 
   const definition = new ProcessModels.Definition({
     id: '',

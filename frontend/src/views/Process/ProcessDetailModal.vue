@@ -2,6 +2,7 @@
 import { Button, Descriptions, DescriptionsItem, Modal, Tag } from 'ant-design-vue'
 import { computed, onUnmounted } from 'vue'
 import { useAppStore, type ProcessItem } from '../../stores/app'
+import { formatArgs } from '../../utils/args'
 import { testActionSet, testActionUnset } from '../../utils/test'
 
 const props = defineProps<{ visible: boolean; processId: string }>()
@@ -24,7 +25,7 @@ const statusColor = computed(() => {
   return detail.value?.status === 'errored' ? 'error' : 'default'
 })
 
-const argsText = computed(() => (detail.value?.args?.length ? detail.value.args.join(' ') : '—'))
+const argsText = computed(() => (detail.value?.args?.length ? formatArgs(detail.value.args) : '—'))
 const workingDirText = computed(() => detail.value?.workingDir || '—')
 const envEntries = computed(() => Object.entries(detail.value?.env ?? {}))
 
