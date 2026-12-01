@@ -74,7 +74,7 @@ export default {
       name: '输入进程名称',
       path: '/usr/local/bin/my-service',
       command: 'node',
-      args: 'server.js',
+      args: '空格分隔多个参数，含空格的参数用引号包裹，如 -p "D:\path with space"',
       workingDir: '/path/to/app',
     },
     status: {

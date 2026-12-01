@@ -74,7 +74,7 @@ export default {
       name: 'Enter a friendly name',
       path: '/usr/local/bin/my-service',
       command: 'node',
-      args: 'server.js',
+      args: 'Space-separated; quote args containing spaces, e.g. -p "D:\path with space"',
       workingDir: '/path/to/app',
     },
     status: {
