@@ -16,10 +16,14 @@ const detail = computed<ProcessItem | null>(
 )
 
 const isActive = computed(
-  () => detail.value?.status === 'running' || detail.value?.status === 'starting'
+  () =>
+    detail.value?.status === 'running' ||
+    detail.value?.status === 'starting' ||
+    detail.value?.status === 'stopping'
 )
 
 const statusColor = computed(() => {
+  if (detail.value?.status === 'stopping') return 'warning'
   if (isActive.value) return 'success'
   return detail.value?.status === 'errored' ? 'error' : 'default'
 })

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="310" viewBox="0 0 1200 310" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <title id="title">One local endpoint drives ProcHub from the window or the CLI</title>
+  <desc id="desc">The ProcHub window and the prochub command line both talk to a local control endpoint on 127.0.0.1 bound by a token, which owns the process supervisor, rolling logs and settings.</desc>
+  <rect width="1200" height="310" rx="28" fill="#EDF1F6"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/>
+    </marker>
+  </defs>
+  <rect x="64" y="84" width="256" height="104" rx="14" fill="#FFFFFF" stroke="#DCE5EF"/>
+  <text x="86" y="130" font-size="21" fill="#0F172A" font-weight="600">ProcHub window</text>
+  <text x="86" y="160" font-size="15" fill="#64748B">Vue 3 interface</text>
+  <rect x="470" y="72" width="260" height="128" rx="16" fill="#0F172A"/>
+  <text x="600" y="106" font-size="15" fill="#CBD5E1" font-weight="500" text-anchor="middle">local control endpoint</text>
+  <text x="600" y="140" font-size="21" fill="#FFFFFF" font-weight="600" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">127.0.0.1:53093</text>
+  <text x="600" y="168" font-size="14" fill="#94A3B8" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">token in auth.json</text>
+  <rect x="880" y="84" width="256" height="104" rx="14" fill="#FFFFFF" stroke="#DCE5EF"/>
+  <text x="902" y="130" font-size="21" fill="#0F172A" font-weight="600" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">prochub CLI</text>
+  <text x="902" y="160" font-size="15" fill="#64748B">same binary, no GUI</text>
+  <path d="M320 136 H462" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="391" y="120" font-size="14" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">HTTP · token</text>
+  <path d="M738 136 H872" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M600 200 V218" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <rect x="64" y="224" width="1072" height="56" rx="14" fill="#FFFFFF" stroke="#DCE5EF"/>
+  <text x="600" y="258" font-size="16" fill="#475569" text-anchor="middle">supervisor · rolling log files · settings in the data directory</text>
+</svg>

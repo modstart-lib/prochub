@@ -44,3 +44,6 @@ Thumbs.db
 *.out
 /AGENTS.md
 /.agents
+
+# Agent evidence directories
+.mk-evidence/

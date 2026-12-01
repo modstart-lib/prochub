@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <title id="title">ProcHub 如何守护一个进程</title>
+  <desc id="desc">命令被拉起成为子进程，退出后由重启策略按最大重试次数决定是否再次启动；停止先发 SIGTERM，超时后强制结束。</desc>
+  <rect width="1200" height="360" rx="28" fill="#EDF1F6"/>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/>
+    </marker>
+  </defs>
+  <text x="64" y="58" font-size="15" fill="#94A3B8" font-weight="500">一个受管进程</text>
+  <rect x="64" y="110" width="140" height="72" rx="14" fill="#FFFFFF" stroke="#DCE5EF"/>
+  <text x="134" y="154" font-size="22" fill="#0F172A" font-weight="600" text-anchor="middle">启动</text>
+  <path d="M204 146 H258" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <text x="231" y="130" font-size="15" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">拉起</text>
+  <rect x="268" y="104" width="272" height="88" rx="14" fill="#FFFFFF" stroke="#DCE5EF"/>
+  <circle cx="292" cy="127" r="5" fill="#10B981"/>
+  <text x="308" y="133" font-size="21" fill="#0F172A" font-weight="600">子进程</text>
+  <text x="308" y="161" font-size="15" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">nginx -g &#x27;daemon off;&#x27;</text>
+  <text x="308" y="182" font-size="15" fill="#94A3B8" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">PID 4521</text>
+  <path d="M540 146 H656" stroke="#94A3B8" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+  <text x="598" y="130" font-size="15" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">退出码</text>
+  <text x="598" y="174" font-size="15" fill="#94A3B8" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">0 / ≠ 0</text>
+  <rect x="664" y="96" width="300" height="104" rx="14" fill="#FFFFFF" stroke="#DCE5EF"/>
+  <text x="684" y="130" font-size="21" fill="#0F172A" font-weight="600">重启策略</text>
+  <rect x="684" y="146" width="76" height="28" rx="14" fill="#E7EEF6" stroke="#D8E2EC"/>
+  <text x="722.0" y="165" font-size="14.5" fill="#475569" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">always</text>
+  <rect x="768" y="146" width="104" height="28" rx="14" fill="#E7EEF6" stroke="#D8E2EC"/>
+  <text x="820.0" y="165" font-size="14.5" fill="#475569" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">on_failure</text>
+  <rect x="880" y="146" width="72" height="28" rx="14" fill="#E7EEF6" stroke="#D8E2EC"/>
+  <text x="916.0" y="165" font-size="14.5" fill="#475569" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">never</text>
+  <path d="M814 200 V300 H134 V188" stroke="#94A3B8" stroke-width="1.6" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <text x="408" y="290" font-size="15" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" text-anchor="middle">重启 · 受最大次数限制</text>
+  <text x="1000" y="122" font-size="18" fill="#0F172A" font-weight="600">停止</text>
+  <text x="1000" y="152" font-size="15" fill="#475569" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">SIGTERM</text>
+  <text x="1000" y="176" font-size="14.5" fill="#94A3B8" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">超时后 SIGKILL</text>
+</svg>

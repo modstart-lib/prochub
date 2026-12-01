@@ -17,18 +17,32 @@ import (
 const (
 	// GracefulStopTimeout is the time to wait for graceful process termination
 	GracefulStopTimeout = 5 * time.Second
+	// forceKillTimeout bounds how long a stop waits for the process to disappear
+	// after the force kill.
+	forceKillTimeout = 2 * time.Second
+	// stopPollInterval is how often a stop re-checks whether the process is gone.
+	stopPollInterval = 50 * time.Millisecond
 	// retryCooldown is the pause between an automatic restart and the next
 	// spawn attempt.
 	retryCooldown = 2 * time.Second
 	// retryPollInterval is how often the cooldown re-checks for a stop request,
 	// so a stop during the cooldown takes effect promptly.
 	retryPollInterval = 50 * time.Millisecond
-	// loopExitTimeout bounds how long Stop waits for a run loop to end.
-	loopExitTimeout = 5 * time.Second
+	// loopExitTimeout bounds how long Stop waits for a run loop to end. It must
+	// cover a full graceful wait plus the force kill, because the loop is the
+	// only goroutine that can reap a child it is waiting on.
+	loopExitTimeout = GracefulStopTimeout + forceKillTimeout + time.Second
 )
 
 var (
 	ErrNotFound = errors.New("process not found")
+	// ErrStillStopping is returned by Start while a stop request for the same
+	// entry has not finished. Returning nil there made a start/restart look
+	// successful while nothing was started.
+	ErrStillStopping = errors.New("process is still stopping")
+	// errProcessStillRunning means a stop could not confirm that the process is
+	// gone; callers must not report the process as stopped then.
+	errProcessStillRunning = errors.New("process did not stop")
 )
 
 // LogCallback is called when process outputs data
@@ -186,10 +200,14 @@ func (m *Manager) Unregister(id string) error {
 		return ErrNotFound
 	}
 
-	// Stop the process if a run loop is still alive.
+	// Stop the process if a run loop is still alive. A stop that cannot confirm
+	// the child's death keeps the entry registered: dropping it would leave a
+	// running process that nothing can track or kill any more.
 	if item.loopActive {
 		m.mu.Unlock()
-		_ = m.Stop(id)
+		if err := m.Stop(id); err != nil {
+			return err
+		}
 		m.mu.Lock()
 	}
 
@@ -217,15 +235,16 @@ func (m *Manager) Get(id string) (Snapshot, error) {
 	}, nil
 }
 
-// RunningNames returns the names of all processes that are currently running
-// or starting. It is used to block quitting while processes are still active.
+// RunningNames returns the names of all processes that currently hold a child:
+// running, starting, and stopping (its child is still alive until the stop
+// finishes). It is used to block quitting while processes are still active.
 func (m *Manager) RunningNames() []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	names := make([]string, 0, len(m.entries))
 	for _, item := range m.entries {
-		if item.status == StatusRunning || item.status == StatusStarting {
+		if item.status == StatusRunning || item.status == StatusStarting || item.status == StatusStopping {
 			name := item.definition.Name
 			if name == "" {
 				name = item.definition.ID
@@ -286,7 +305,13 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	// while the loop is still alive and will spawn again. Guarding on status
 	// alone let a second Start launch a second loop (and a second child).
 	if item.loopActive {
+		stopping := item.status == StatusStopping
 		m.mu.Unlock()
+		if stopping {
+			// Report the truth instead of a nil that reads as "started": the old
+			// child is still there, so nothing was started.
+			return ErrStillStopping
+		}
 		return nil
 	}
 
@@ -307,7 +332,11 @@ func (m *Manager) Stop(id string) error {
 		return ErrNotFound
 	}
 
-	item.status = StatusStopped
+	// Mark the entry as stopping, not stopped: the child is still alive until
+	// terminate returns. Reporting it as stopped beforehand is what let a
+	// process that ignores SIGTERM look stopped while it was still running, and
+	// a following start then silently did nothing.
+	item.status = StatusStopping
 	item.manuallyStopped = true // Mark as manually stopped to prevent auto-restart
 	cmd := item.cmd
 	pid := item.pid
@@ -325,61 +354,96 @@ func (m *Manager) Stop(id string) error {
 	// pid > 0 means the child had already started, so cmd.Process is published
 	// and safe to read here. When it is still 0 the loop has not finished
 	// starting the child yet; the loop itself kills it (see run).
+	var stopErr error
 	if cmd != nil && pid > 0 {
-		terminate(cmd)
+		stopErr = terminate(cmd)
 	}
 
 	// Wait for the run loop to end. Without this a stop during the retry
 	// cooldown would be undone by the loop, and a following Start (as done by
 	// RestartProcess) could race with the loop it is replacing.
-	m.waitLoopExit(id)
-	return nil
+	if !m.waitLoopExit(id) && stopErr == nil {
+		stopErr = errProcessStillRunning
+	}
+
+	// Settle the status on what is actually true: a loop that is gone leaves the
+	// entry stopped, a loop that survived the stop is still running whatever it
+	// is doing (retry cooldown included).
+	m.mu.Lock()
+	if current, ok := m.entries[id]; ok && current.status == StatusStopping {
+		if current.loopActive && stopErr != nil {
+			current.status = StatusRunning
+		} else if !current.loopActive {
+			current.status = StatusStopped
+		}
+	}
+	m.mu.Unlock()
+
+	return stopErr
 }
 
-// terminate stops a running command: it signals the process tree gracefully and
-// force-kills it once the graceful timeout elapses. It returns after the command
-// is gone (or after the timeout, if the process cannot be observed as stopped).
-func terminate(cmd *exec.Cmd) {
+// terminate stops a running command: it signals the process tree gracefully,
+// force-kills whatever is still alive once the graceful timeout elapses, and
+// returns only after the command is gone. A non-nil error means the process
+// could not be confirmed dead, so the caller must not report it as stopped.
+func terminate(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
-		return
+		return nil
 	}
 
-	done := make(chan struct{})
-	go func() {
-		_ = gracefulStop(cmd, done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(GracefulStopTimeout):
-		_ = killProcess(cmd)
-		return
+	_ = gracefulStop(cmd)
+	if waitProcessGone(cmd, GracefulStopTimeout) {
+		return nil
 	}
 
-	// The graceful signal was sent; give the process a moment to exit before
-	// force-killing it.
-	deadline := time.Now().Add(GracefulStopTimeout)
-	for time.Now().Before(deadline) {
-		if !isProcessRunning(cmd.Process.Pid) {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
 	_ = killProcess(cmd)
+	if waitProcessGone(cmd, forceKillTimeout) {
+		return nil
+	}
+	return errProcessStillRunning
+}
+
+// waitProcessGone polls until the command is gone or the timeout elapses.
+func waitProcessGone(cmd *exec.Cmd, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if !commandAlive(cmd) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(stopPollInterval)
+	}
+}
+
+// forceKillWhenAlive force-kills the command after d unless it is gone already.
+// It is used by the run loop, which cannot poll for the child's death itself:
+// that goroutine is the only reaper, so an exited child still looks alive to it
+// until Wait returns. killProcess is a no-op on a child that Wait already
+// collected.
+func forceKillWhenAlive(cmd *exec.Cmd, d time.Duration) {
+	time.Sleep(d)
+	if commandAlive(cmd) {
+		_ = killProcess(cmd)
+	}
 }
 
 // waitLoopExit blocks until the entry's run loop has ended, or until the timeout
-// elapses. Callers use it after asking a process to stop so the loop cannot
-// interfere with a following start.
-func (m *Manager) waitLoopExit(id string) {
+// elapses. It reports whether the loop ended. Callers use it after asking a
+// process to stop so the loop cannot interfere with a following start.
+func (m *Manager) waitLoopExit(id string) bool {
 	deadline := time.Now().Add(loopExitTimeout)
 	for {
 		m.mu.RLock()
 		item, ok := m.entries[id]
 		active := ok && item.loopActive
 		m.mu.RUnlock()
-		if !active || time.Now().After(deadline) {
-			return
+		if !active {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -398,6 +462,12 @@ func (m *Manager) finishLoop(id string) {
 	item.loopActive = false
 	item.cmd = nil
 	item.pid = 0
+	// A stopped entry must end up stopped on every return path, including stops
+	// that arrived during the retry cooldown or a failed spawn, which never reach
+	// the wait branch that also settles the status.
+	if item.manuallyStopped {
+		item.status = StatusStopped
+	}
 }
 
 func (m *Manager) setStatus(id string, status Status) {
@@ -486,7 +556,12 @@ func (m *Manager) run(ctx context.Context, id string) {
 		m.mu.Unlock()
 
 		if stopped {
-			_ = killProcess(cmd)
+			// The stop arrived while the child was starting, so this path owns the
+			// kill. This goroutine is the child's only reaper, so it cannot poll for
+			// its death (an exited child still looks alive until Wait returns): ask
+			// it to exit, force-kill from a watchdog, and reap it below.
+			_ = gracefulStop(cmd)
+			go forceKillWhenAlive(cmd, GracefulStopTimeout)
 		}
 
 		m.emitLifecycle(LifecycleEvent{
@@ -504,20 +579,26 @@ func (m *Manager) run(ctx context.Context, id string) {
 		}
 
 		err = cmd.Wait()
-		if err != nil {
-			m.recordError(id, err)
-		}
 
 		// Re-read the manual-stop flag after the wait: a stop (or removal) that
-		// arrived while the process was exiting must end the loop.
+		// arrived while the process was exiting must end the loop. It is read
+		// before the error is recorded, so a stop does not leave "signal: killed"
+		// behind as a failure the user never caused.
 		m.mu.Lock()
 		current, ok = m.entries[id]
 		stopped = !ok || current.manuallyStopped
 		m.mu.Unlock()
 
+		if err != nil && !stopped {
+			m.recordError(id, err)
+		}
+
 		exitReason := "exit 0"
 		if err != nil {
 			exitReason = err.Error()
+		}
+		if stopped {
+			exitReason = "stopped"
 		}
 		m.emitLifecycle(LifecycleEvent{
 			Action: ActionExit, ID: id, PID: childPID, Command: command, Reason: exitReason,

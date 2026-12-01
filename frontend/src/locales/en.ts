@@ -82,6 +82,7 @@ export default {
       stopped: 'Stopped',
       errored: 'Errored',
       starting: 'Starting',
+      stopping: 'Stopping',
     },
     restartPolicies: {
       always: 'Always',
@@ -161,8 +162,8 @@ export default {
     quitBlocked: '{count} process(es) are still running: {names}. Please stop all processes before quitting.',
   },
   logs: {
-    title: 'Streaming Logs',
-    subtitle: 'Tail stdout/stderr with scroll retention.',
+    title: 'Process Logs',
+    subtitle: 'Read the retained history; page back through older lines.',
     stream: 'Live Stream',
     autoScroll: 'Auto-scroll',
     lines: 'lines',
@@ -172,6 +173,11 @@ export default {
     download: 'Download logs',
     errorLabel: 'Error:',
     lineCount: '{count} lines',
+    loadedCount: '{count} lines loaded',
+    loadEarlier: 'Load earlier',
+    loadingEarlier: 'Loading…',
+    reachedStart: 'Start of logs',
+    rotatedReloaded: 'Log file rotated — reloaded the newest logs',
     empty: 'No logs available',
   },
   settings: {
@@ -181,6 +187,8 @@ export default {
     about: 'About',
     aboutDesc: 'ProcHub - cross-platform process manager',
     feedback: 'Feedback',
+    feedbackAttachLogs: 'Attach process logs',
+    feedbackAttachLogsDesc: 'Latest 200 lines per process; system logs are always attached',
     group: {
       appearance: 'Appearance',
       startup: 'Startup',

@@ -2,11 +2,15 @@ package process
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,10 +30,17 @@ func TestMain(m *testing.M) {
 // runTestChild implements the child behaviours used by the tests:
 //   - "fail":                exit non-zero immediately
 //   - "run":                 record the pid and stay alive
+//   - "ignore-term":         ignore SIGTERM, then stay alive (a service that
+//     installs its own shutdown handling and hangs)
 //   - "fail-until-flag":     fail until PROCHUB_TEST_CHILD_FLAG exists, then "run"
 //   - "count-fail":          record the pid and exit non-zero
 func runTestChild(mode string) int {
 	switch mode {
+	case "ignore-term":
+		signal.Ignore(syscall.SIGTERM)
+		recordPID()
+		time.Sleep(30 * time.Second)
+		return 0
 	case "fail-until-flag":
 		if _, err := os.Stat(os.Getenv("PROCHUB_TEST_CHILD_FLAG")); err != nil {
 			return 1
@@ -253,4 +264,131 @@ func TestStopThenStartLeavesSingleChild(t *testing.T) {
 	}
 
 	_ = m.Stop("proc-1")
+}
+
+// TestStopKillsSigtermIgnoringChild is the regression test for the stop path's
+// core promise: a service that ignores SIGTERM must still be gone when Stop
+// returns. It used to survive, because the force kill was only sent when the
+// second SIGTERM call itself failed, and the entry was reported as stopped while
+// its child kept running, so the next Start returned nil without spawning.
+func TestStopKillsSigtermIgnoringChild(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pids")
+
+	m := NewManager()
+	m.Register(Definition{
+		ID:      "proc-1",
+		Name:    "demo",
+		Command: os.Args[0],
+		Env: testChildEnv("ignore-term", map[string]string{
+			"PROCHUB_TEST_CHILD_PIDFILE": pidFile,
+		}),
+		RestartPolicy: RestartAlways,
+	})
+
+	if err := m.Start(context.Background(), "proc-1"); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	waitFor(t, 5*time.Second, "the first child", func() bool {
+		return len(pidFileLines(t, pidFile)) == 1
+	})
+	first := pidFileLines(t, pidFile)[0]
+
+	if err := m.Stop("proc-1"); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if platform.ProcessAlive(first) {
+		t.Fatalf("child %d is still alive after Stop", first)
+	}
+
+	snap, err := m.Get("proc-1")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if snap.Status != StatusStopped {
+		t.Fatalf("expected status stopped after Stop, got %s", snap.Status)
+	}
+	if snap.PID != 0 {
+		t.Fatalf("expected pid cleared after Stop, got %d", snap.PID)
+	}
+
+	// The old loop is gone, so this must really spawn instead of returning nil
+	// while the previous child is still the one running.
+	if err := m.Start(context.Background(), "proc-1"); err != nil {
+		t.Fatalf("Start after Stop: %v", err)
+	}
+	waitFor(t, 5*time.Second, "a new child after Stop", func() bool {
+		return len(pidFileLines(t, pidFile)) == 2
+	})
+	pids := pidFileLines(t, pidFile)
+	if !platform.ProcessAlive(pids[1]) {
+		t.Fatalf("second child %d should be alive", pids[1])
+	}
+
+	_ = m.Stop("proc-1")
+}
+
+// TestStopOnStoppedEntryKeepsStatusStopped guards the new intermediate status: a
+// stop for an entry without a run loop must not leave it stuck in stopping.
+func TestStopOnStoppedEntryKeepsStatusStopped(t *testing.T) {
+	m := NewManager()
+	m.Register(Definition{ID: "proc-1", Name: "demo", Command: os.Args[0]})
+
+	if err := m.Stop("proc-1"); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	snap, err := m.Get("proc-1")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if snap.Status != StatusStopped {
+		t.Fatalf("expected status stopped, got %s", snap.Status)
+	}
+}
+
+// TestStartWhileStoppingReportsError pins the contract that a start during an
+// unfinished stop says so instead of returning a nil that reads as "started".
+func TestStartWhileStoppingReportsError(t *testing.T) {
+	m := NewManager()
+	m.Register(Definition{ID: "proc-1", Name: "demo", Command: os.Args[0]})
+
+	m.mu.Lock()
+	m.entries["proc-1"].loopActive = true
+	m.entries["proc-1"].status = StatusStopping
+	m.mu.Unlock()
+
+	if err := m.Start(context.Background(), "proc-1"); !errors.Is(err, ErrStillStopping) {
+		t.Fatalf("expected ErrStillStopping, got %v", err)
+	}
+}
+
+// TestForceKillWhenAliveKillsIgnoringChild covers the watchdog used when a stop
+// arrives while the run loop is still spawning: that goroutine is the only
+// reaper, so it must not poll, and the child has to die anyway.
+func TestForceKillWhenAliveKillsIgnoringChild(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pids")
+
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(),
+		"PROCHUB_TEST_CHILD=ignore-term",
+		"PROCHUB_TEST_CHILD_PIDFILE="+pidFile,
+	)
+	setupProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start child: %v", err)
+	}
+	pid := cmd.Process.Pid
+
+	start := time.Now()
+	go forceKillWhenAlive(cmd, 200*time.Millisecond)
+	if err := cmd.Wait(); err == nil {
+		t.Fatalf("expected the child to be killed")
+	}
+	if elapsed := time.Since(start); elapsed > GracefulStopTimeout {
+		t.Fatalf("watchdog took %v, expected the force kill within the graceful timeout", elapsed)
+	}
+	if platform.ProcessAlive(pid) {
+		t.Fatalf("child %d is still alive after the watchdog", pid)
+	}
 }

@@ -17,11 +17,15 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 
-const isActive = (p: ProcessItem) => p.status === 'running' || p.status === 'starting'
+const isActive = (p: ProcessItem) =>
+  p.status === 'running' || p.status === 'starting' || p.status === 'stopping'
 
 const getStatusConfig = (status: string) => {
   if (status === 'running' || status === 'starting') {
     return { color: 'success', dotClass: 'status-dot-running' }
+  }
+  if (status === 'stopping') {
+    return { color: 'warning', dotClass: 'status-dot-stopping' }
   }
   if (status === 'errored') {
     return { color: 'error', dotClass: 'status-dot-failed' }
@@ -91,7 +95,11 @@ const onAutoStartChange = (checked: boolean | string | number) => {
               </Button>
             </Tooltip>
             <Tooltip :title="appStore.t('actions.restart')">
-              <Button :disabled="process.status === 'stopped'" :aria-label="appStore.t('actions.restart')" @click="emit('restart', process)">
+              <Button
+                :disabled="process.status === 'stopped' || process.status === 'stopping'"
+                :aria-label="appStore.t('actions.restart')"
+                @click="emit('restart', process)"
+              >
                 <RotateCw class="w-4 h-4" aria-hidden="true" />
               </Button>
             </Tooltip>
@@ -109,6 +117,8 @@ const onAutoStartChange = (checked: boolean | string | number) => {
               <Button
                 :type="isActive(process) ? 'default' : 'primary'"
                 :danger="isActive(process)"
+                :loading="process.status === 'stopping'"
+                :disabled="process.status === 'stopping'"
                 :aria-label="isActive(process) ? appStore.t('actions.stop') : appStore.t('actions.start')"
                 @click="emit('start', process)"
               >
@@ -151,6 +161,11 @@ const onAutoStartChange = (checked: boolean | string | number) => {
 
 .status-dot-stopped {
   @apply bg-slate-400;
+}
+
+.status-dot-stopping {
+  @apply bg-amber-500;
+  animation: pulse 2s infinite;
 }
 
 .status-dot-failed {

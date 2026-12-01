@@ -42,9 +42,19 @@ func killProcess(cmd *exec.Cmd) error {
 	return nil
 }
 
+// commandAlive reports whether the child is still there. Windows has no process
+// group to probe from a pid; taskkill /F /T removes the whole tree, so the
+// leader is the best confirmation available.
+func commandAlive(cmd *exec.Cmd) bool {
+	if cmd == nil || cmd.Process == nil {
+		return false
+	}
+	return isProcessRunning(cmd.Process.Pid)
+}
+
 // gracefulStop attempts to gracefully stop a process on Windows
 // Windows doesn't have SIGTERM equivalent, so we send CTRL_BREAK_EVENT
-func gracefulStop(cmd *exec.Cmd, done chan struct{}) error {
+func gracefulStop(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
@@ -60,8 +70,6 @@ func gracefulStop(cmd *exec.Cmd, done chan struct{}) error {
 		}
 	}
 
-	// Signal that we've attempted graceful stop
-	close(done)
 	return nil
 }
 

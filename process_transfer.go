@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"prochub/internal/logging"
 	"prochub/internal/process"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -193,19 +192,10 @@ func (a *App) ImportProcesses(path string, mode string) (ProcessImportResult, er
 		mode = importModeSkip
 	}
 
-	logDir := a.config.LogDir
-	if logDir == "" {
-		logDir = "logs"
-	}
-	logDir = filepath.Join(a.dataDir, logDir)
-
 	a.processMu.Lock()
 	cfg := a.config
 	nameIndex := indexByName(cfg.Processes)
-	usedIDs := make(map[string]bool, len(cfg.Processes))
-	for _, def := range cfg.Processes {
-		usedIDs[def.ID] = true
-	}
+	usedIDs := usedProcessIDs(cfg)
 
 	for _, raw := range file.Processes {
 		def, normalizeErr := normalizeImportedDefinition(raw)
@@ -238,23 +228,19 @@ func (a *App) ImportProcesses(path string, mode string) (ProcessImportResult, er
 		result.Imported = append(result.Imported, def.Name)
 
 		a.pm.Register(def)
-		a.loggers[def.ID] = &ProcessLogger{
-			store: logging.NewRollingStore(
-				filepath.Join(logDir, def.ID),
-				a.config.MaxLogLines,
-				a.config.MaxLogFiles,
-			),
-			hub: logging.NewStreamHub(100),
-		}
+		a.setLogger(def.ID, a.newProcessLogger(def.ID))
 	}
-	a.processMu.Unlock()
-
 	// Nothing was changed (all skipped/invalid): keep the persisted config as is.
 	if len(result.Imported)+len(result.Updated) == 0 {
+		a.processMu.Unlock()
 		return result, nil
 	}
 
-	if err := a.applyConfig(cfg, originGUI); err != nil {
+	// Persist while still holding processMu: releasing it first would let an add or
+	// remove start from the pre-import snapshot and be overwritten by this write.
+	err = a.applyConfig(cfg, originGUI)
+	a.processMu.Unlock()
+	if err != nil {
 		a.LogSystemError("ImportProcesses", fmt.Sprintf("Failed to save config after import: %v", err))
 		return result, err
 	}

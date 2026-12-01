@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"prochub/internal/config"
@@ -22,7 +21,7 @@ func (b *controlBridge) Status() control.StatusInfo {
 	items := b.app.pm.List()
 	running := 0
 	for _, item := range items {
-		if item.Status == process.StatusRunning || item.Status == process.StatusStarting {
+		if item.Status == process.StatusRunning || item.Status == process.StatusStarting || item.Status == process.StatusStopping {
 			running++
 		}
 	}
@@ -49,14 +48,11 @@ func (b *controlBridge) StopProcess(id string) error {
 }
 
 func (b *controlBridge) Logs(id string, tail int) ([]string, error) {
-	if _, err := b.app.pm.Get(id); err != nil {
+	dir, err := b.app.processLogDir(id)
+	if err != nil {
 		return nil, err
 	}
-	logDir := b.app.config.LogDir
-	if logDir == "" {
-		logDir = "logs"
-	}
-	return logging.TailFiles(filepath.Join(b.app.dataDir, logDir, id), tail)
+	return logging.TailFiles(dir, tail)
 }
 
 func (b *controlBridge) Config() control.ConfigSummary {

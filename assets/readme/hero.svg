@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <title id="title">ProcHub — keep local services running</title>
+  <desc id="desc">ProcHub keeps the services you develop against running: start, stop, restart policies, autostart and live logs, on Windows, macOS and Linux. A compact process board shows two running services and one failed worker.</desc>
+  <rect width="1200" height="400" rx="28" fill="#EDF1F6"/>
+  <g transform="translate(56 44)">
+    <rect width="44" height="44" rx="11" fill="#FFFFFF"/>
+    <g fill="#2F3437"><rect x="14.75" y="5" width="3.5" height="6" rx="1.2"/><rect x="14.75" y="33" width="3.5" height="6" rx="1.2"/><rect x="20.25" y="5" width="3.5" height="6" rx="1.2"/><rect x="20.25" y="33" width="3.5" height="6" rx="1.2"/><rect x="25.75" y="5" width="3.5" height="6" rx="1.2"/><rect x="25.75" y="33" width="3.5" height="6" rx="1.2"/><rect x="5" y="14.75" width="6" height="3.5" rx="1.2"/><rect x="33" y="14.75" width="6" height="3.5" rx="1.2"/><rect x="5" y="20.25" width="6" height="3.5" rx="1.2"/><rect x="33" y="20.25" width="6" height="3.5" rx="1.2"/><rect x="5" y="25.75" width="6" height="3.5" rx="1.2"/><rect x="33" y="25.75" width="6" height="3.5" rx="1.2"/></g>
+    <rect x="10" y="10" width="24" height="24" rx="4" fill="#8EC3E7"/>
+    <rect x="15.5" y="15.5" width="13" height="13" rx="2.5" fill="#2F3437"/>
+  </g>
+  <text x="112" y="72" font-size="16" fill="#64748B" font-weight="500" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" letter-spacing="1.9">DESKTOP PROCESS MANAGER</text>
+  <text x="52" y="176" font-size="88" fill="#0F172A" font-weight="700" letter-spacing="-2.5">ProcHub</text>
+  <text x="56" y="222" font-size="24" fill="#475569">Keep local services running</text>
+  <text x="56" y="254" font-size="24" fill="#475569">without babysitting terminal tabs.</text>
+  <text x="56" y="312" font-size="17" fill="#475569" font-weight="500">Windows · macOS · Linux</text>
+  <text x="56" y="342" font-size="17" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">Wails + Go · Vue 3 · TypeScript · Apache-2.0</text>
+  <rect x="660" y="44" width="484" height="312" rx="18" fill="#FFFFFF" stroke="#E1E8F0"/>
+  <text x="688" y="80" font-size="15" fill="#94A3B8" font-weight="500" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" letter-spacing="1.8">PROCESSES</text>
+  <text x="1116" y="80" font-size="15" fill="#64748B" text-anchor="end">2 running · 1 failed</text>
+  <rect x="688" y="100" width="456" height="72" rx="12" fill="#FFFFFF" stroke="#E9EFF6"/>
+  <rect x="693" y="112" width="3" height="48" rx="1.5" fill="#10B981"/>
+  <circle cx="716" cy="124" r="4.5" fill="#10B981"/>
+  <text x="730" y="131" font-size="20" fill="#0F172A" font-weight="600">Web Server</text>
+  <text x="730" y="157" font-size="15.5" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">nginx · PID 4521 · restarts 2</text>
+  <rect x="1062" y="112" width="74" height="24" rx="12" fill="#ECFDF5"/>
+  <text x="1099.0" y="129" font-size="13.5" fill="#059669" font-weight="500" text-anchor="middle">running</text>
+  <rect x="688" y="180" width="456" height="72" rx="12" fill="#FFFFFF" stroke="#E9EFF6"/>
+  <rect x="693" y="192" width="3" height="48" rx="1.5" fill="#10B981"/>
+  <circle cx="716" cy="204" r="4.5" fill="#10B981"/>
+  <text x="730" y="211" font-size="20" fill="#0F172A" font-weight="600">Redis Cache</text>
+  <text x="730" y="237" font-size="15.5" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">redis-server · PID 4533 · restarts 0</text>
+  <rect x="1062" y="192" width="74" height="24" rx="12" fill="#ECFDF5"/>
+  <text x="1099.0" y="209" font-size="13.5" fill="#059669" font-weight="500" text-anchor="middle">running</text>
+  <rect x="688" y="260" width="456" height="72" rx="12" fill="#FFFFFF" stroke="#E9EFF6"/>
+  <rect x="693" y="272" width="3" height="48" rx="1.5" fill="#EF4444"/>
+  <circle cx="716" cy="284" r="4.5" fill="#EF4444"/>
+  <text x="730" y="291" font-size="20" fill="#0F172A" font-weight="600">Worker Process</text>
+  <text x="730" y="317" font-size="15.5" fill="#64748B" font-family="'SF Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace">python3 · exit 1 · restarts 3</text>
+  <rect x="1062" y="272" width="74" height="24" rx="12" fill="#FEF2F2"/>
+  <text x="1099.0" y="289" font-size="13.5" fill="#DC2626" font-weight="500" text-anchor="middle">failed</text>
+</svg>

@@ -9,6 +9,10 @@ const (
 	StatusStopped  Status = "stopped"
 	StatusErrored  Status = "errored"
 	StatusStarting Status = "starting"
+	// StatusStopping covers the window between a stop request and the child
+	// actually being gone. The child is still alive then, so the entry must not
+	// be reported as stopped.
+	StatusStopping Status = "stopping"
 )
 
 type RestartPolicy string

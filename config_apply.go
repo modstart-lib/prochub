@@ -58,11 +58,23 @@ func (a *App) applyConfigLocked(cfg config.AppConfig, origin string) error {
 
 	normalizeConfig(&cfg)
 
-	a.config = cfg
-	if err := a.store.Save(a.config); err != nil {
+	// Every reader trusts the persisted configuration, so it may only hold unique
+	// process IDs. A definition that still carries a number another one owns is
+	// reassigned here, whichever path wrote the configuration.
+	for _, rename := range ensureUniqueProcessIDs(&cfg) {
+		a.LogSystemError("config", fmt.Sprintf(
+			"process id %q is already taken, reassigned to %q", rename.Old, rename.New))
+	}
+
+	if err := a.store.Save(cfg); err != nil {
 		a.LogSystemError("applyConfig", fmt.Sprintf("Failed to save config: %v", err))
 		return err
 	}
+
+	// Acknowledge the configuration only once it reached the disk: a failed save
+	// must leave memory equal to the file, otherwise the caller reports an error
+	// while the new value is already live and cannot be undone.
+	a.config = cfg
 
 	// Tray language depends on the locale and is not driven by the frontend.
 	if old.Locale != cfg.Locale {

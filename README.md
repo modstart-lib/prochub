@@ -2,70 +2,85 @@
 
 # ProcHub
 
-ProcHub is a cross-platform desktop application for process management, built with Wails, Go, and Vue 3 + TypeScript. It provides an intuitive interface to manage, monitor, and control background processes across Windows, macOS, and Linux.
+<p align="center">
+  <img src="assets/readme/hero.svg" width="100%" alt="ProcHub — keep local services running without babysitting terminal tabs">
+</p>
 
-## Screenshot
+ProcHub is a desktop app for the background services you run while developing.
+Point it at a command once: it starts that command on demand or at launch,
+restarts it by policy when it dies, stops it cleanly, and keeps stdout and stderr
+in rolling log files you can follow live. Go backend, Vue 3 window, one binary
+per platform.
 
-![Process Management Home](demo/image/home.png)
+## Download
 
-### Process Management
+Installers for each platform are on the [releases page](https://github.com/modstart-lib/prochub/releases):
 
-![Process List](demo/image/home.png)
+| Platform | Package |
+| --- | --- |
+| Windows | `.exe` for amd64 and arm64 |
+| macOS | `.dmg` or `.zip` for Intel and Apple Silicon |
+| Linux | `.AppImage` or `.deb` for amd64 and arm64 |
 
-Add, remove, start, stop, and restart processes with auto-start and restart policies, plus real-time monitoring of PID, restart count, and errors.
+Process definitions, settings and logs live in the app data directory; the
+settings page shows the exact path and opens it. Builds from `main` are published
+as `snapshot-*` pre-releases, so pick a `v*` tag when you want a stable version.
+Every release ships a `checksums.txt`.
 
-| Add Process | Edit Process | Process Logs |
-|:-----------:|:------------:|:------------:|
-| ![Add Process](demo/image/process-add.png) | ![Edit Process](demo/image/process-edit.png) | ![Process Logs](demo/image/process-logs.png) |
+## Screenshots
 
-### Advanced Settings & Environment Variables
+<p align="center">
+  <img src="demo/image/home.png" width="100%" alt="Process list grouped by running, stopped and failed, with per-process PID and restart count">
+</p>
 
-Configure auto-start, restart policy, max retries, and custom environment variables when adding a process.
+| Add a process | Advanced settings | Environment variables |
+|:---:|:---:|:---:|
+| <img src="demo/image/process-add.png" width="100%" alt="Add process dialog"> | <img src="demo/image/process-add-advanced.png" width="100%" alt="Autostart, restart policy and max retries"> | <img src="demo/image/process-add-env.png" width="100%" alt="Custom environment variables and .env text import"> |
 
-| Advanced Settings | Environment Variables |
-|:-----------------:|:---------------------:|
-| ![Advanced Settings](demo/image/process-add-advanced.png) | ![Environment Variables](demo/image/process-add-env.png) |
+| Edit or inspect | Logs | Settings |
+|:---:|:---:|:---:|
+| <img src="demo/image/process-edit.png" width="100%" alt="Edit process dialog"> | <img src="demo/image/process-logs.png" width="100%" alt="Log window with search, filter and follow"> | <img src="demo/image/setting.png" width="100%" alt="Theme, language, autostart, updates and data directory"> |
 
-### Settings Page
+## What it does
 
-Theme, language, auto-start on boot, version update, and about are managed on the settings page.
+| Feature | Behavior |
+| --- | --- |
+| Restart policy | `always`, `on_failure` or `never`, with a retry limit and a cooldown between attempts. |
+| Start and stop | Start and stop each process on its own. Stop is graceful: SIGTERM, then a kill after the timeout. Closing the window leaves everything running in the tray, and launching again focuses the open window. |
+| Autostart | Per process at app launch, and the app itself on boot through a LaunchAgent (macOS), XDG autostart (Linux) or the registry (Windows). |
+| Logs | stdout and stderr captured separately into rolling files with configurable line and file limits. The log window loads the retained history, searches, filters, pages back through older lines and follows new ones; the full retained log can be exported. |
+| Import and export | Process definitions as JSON. Import previews the file and asks whether same-name entries are skipped or overwritten; overwriting changes stored config only and leaves a running process alone. |
+| WSL | On Windows, start, stop or restart the WSL runtime from the settings page, and start it at boot independently of the app's own autostart. |
+| Updates | In-app update that downloads from the fastest mirror, verifies sha256, resumes an interrupted download and restarts into the new version. |
 
-![Settings Page](demo/image/setting.png)
+## How it works
 
-## Features
+Each process you add runs under a supervisor loop inside the app. The loop starts
+the command, waits for it to exit, and hands the exit code to the restart policy.
 
-### Process Management
-- **Add/Remove Processes**: Easily add new processes with customizable commands, arguments, and environment variables
-- **Start/Stop/Restart**: Full control over process lifecycle with graceful shutdown support
-- **Auto-start**: Configure processes to start automatically when the application launches
-- **Restart Policies**: Support for `always`, `on_failure`, and `never` restart policies
-- **Process Monitoring**: Real-time status monitoring with PID, restart count, and error tracking
-- **Import/Export**: Export process configurations as JSON and import them on another device; review the file first and choose whether same-name processes are skipped or overwritten
+<p align="center">
+  <img src="assets/readme/lifecycle.svg" width="100%" alt="A command starts, runs as a child process, exits with a code, and the restart policy decides whether it starts again">
+</p>
 
-### Cross-Platform Support
-- **Windows** (amd64)
-- **macOS** (Intel and Apple Silicon)
-- **Linux** (amd64, arm64)
+Each entry has a single run loop, so a crash-restart and a manual start cannot
+produce two children, and a stop during the retry cooldown cancels the restart.
 
-### Auto-start on Boot
-- **macOS**: Uses LaunchAgent
-- **Linux**: Uses XDG Autostart
-- **Windows**: Uses Registry
+The window and the CLI are two front ends on the same runtime. At startup ProcHub
+listens on a local endpoint and writes its port and token to `auth.json`; the
+`prochub` subcommands read that file and talk to the app you already have open.
 
-### Logging
-- Rolling log files with configurable retention
-- Real-time log streaming
-- Separate stdout/stderr capture
+<p align="center">
+  <img src="assets/readme/control.svg" width="100%" alt="The ProcHub window and the prochub CLI both talk to one local control endpoint that owns the supervisor and logs">
+</p>
 
-### CLI
+## Command line
 
-ProcHub ships with a command line interface in the same executable. Running the
-binary without a known subcommand starts the GUI as usual; passing a subcommand
-runs the CLI, which talks to the running app through a local control endpoint
-(port and token are published to `auth.json` in the data directory on startup).
+The CLI lives in the same executable. Running the binary without a known
+subcommand opens the window as usual; with one, it talks to the running app
+through the control endpoint.
 
 ```bash
-# Create a `prochub` command pointing at the installed app (macOS)
+# macOS: symlink the installed app as `prochub` (needs an app in /Applications)
 make cli
 
 prochub process list                       # list all processes
@@ -82,57 +97,47 @@ prochub wsl status                         # show WSL runtime status
 prochub wsl start                          # start WSL
 prochub wsl stop                           # stop WSL
 prochub wsl restart                        # restart WSL
+prochub update check                       # check for a new version
+prochub update download                    # check, download and verify
 prochub status                             # show app status
 prochub version                            # show the version
 ```
 
-Process log files are stored under the data directory (`<dataDir>/<logDir>/<id>`),
-so `logs` also works while the GUI is open.
+A command needs the app to be running, since that is where the processes live.
+Log files sit under the data directory (`<dataDir>/<logDir>/<id>`), so `logs`
+also reads them while the window is open.
 
-`autostart-wsl` only controls whether WSL is started automatically at boot. It is
-independent from the app's own auto-start setting and does not affect the manual
+`autostart-wsl` only controls whether WSL starts with the system at boot. It is
+independent of the app's own autostart setting and does not affect the manual
 `wsl start` / `wsl stop` commands.
 
-## Build
+## Build from source
 
-### Prerequisites
-
-- Go 1.23.0 or higher
-- Node.js 18+ and npm
-- [Wails CLI](https://wails.io/docs/gettingstarted/installation)
-
-### Development
+Requirements: Go 1.24+, Node.js 18+, and the
+[Wails CLI](https://wails.io/docs/gettingstarted/installation).
 
 ```bash
-# Install frontend dependencies
+# frontend dependencies
 cd frontend && npm install && cd ..
 
-# Install Go dependencies
+# Go dependencies
 go mod download
 
-# Run in development mode
+# development mode, hot reload
 wails dev
-```
 
-### Production Build
-
-```bash
-# Build for current platform
+# production build, output in build/bin
 wails build
-
-# The built application will be in build/bin directory
 ```
 
+## Community
 
-## 💬 Join the Community
+> For the WeChat group, add the contact with the note "ProcHub".
 
-> Add friend with note "ProcHub"
-
-| WeChat Group | QQ Group |
-|:------------:|:--------:|
-| <img src="https://open.tecmz.com/code_dynamic/wx" width="200" alt="WeChat Group" /> | <img src="https://open.tecmz.com/code_dynamic/qq" width="200" alt="QQ Group" /> |
+| WeChat group | QQ group |
+|:---:|:---:|
+| <img src="https://open.tecmz.com/code_dynamic/wx" width="200" alt="WeChat group QR code"> | <img src="https://open.tecmz.com/code_dynamic/qq" width="200" alt="QQ group QR code"> |
 
 ## License
 
-This project is licensed under the [Apache 2.0 License](LICENSE).
-
+[Apache 2.0](LICENSE)

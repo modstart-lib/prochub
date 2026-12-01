@@ -39,7 +39,6 @@ type App struct {
 	pm            *process.Manager
 	store         *store.Store
 	config        config.AppConfig
-	logHub        *logging.StreamHub
 	loggers       map[string]*ProcessLogger
 	autoStartMgr  *service.AutoStartManager
 	wslMgr        *service.WSLManager
@@ -55,12 +54,43 @@ type App struct {
 	configMu sync.Mutex
 	// processMu serializes process definition writes for the same reason.
 	processMu sync.Mutex
+	// logMu guards loggers. The process manager's output goroutines look a
+	// logger up for every single log line, while adding, importing and removing
+	// a process replaces or drops entries from the GUI side. An unguarded map
+	// turns that overlap into a fatal "concurrent map read and map write", which
+	// no recover can catch and which takes the whole application down. Reads use
+	// the read side only so a log burst never queues behind a config write.
+	logMu sync.RWMutex
 }
 
 // ProcessLogger holds the logger for a specific process
 type ProcessLogger struct {
 	store *logging.RollingStore
-	hub   *logging.StreamHub
+}
+
+// loggerFor returns the logger registered for a process, or nil when it has
+// none (removed already, or not created yet).
+func (a *App) loggerFor(id string) *ProcessLogger {
+	a.logMu.RLock()
+	defer a.logMu.RUnlock()
+	return a.loggers[id]
+}
+
+// setLogger registers the logger of a process, replacing any previous one.
+func (a *App) setLogger(id string, logger *ProcessLogger) {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
+	if a.loggers == nil {
+		a.loggers = make(map[string]*ProcessLogger)
+	}
+	a.loggers[id] = logger
+}
+
+// removeLogger drops the logger of a removed process.
+func (a *App) removeLogger(id string) {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
+	delete(a.loggers, id)
 }
 
 // NewApp creates a new App application struct
@@ -71,7 +101,6 @@ func NewApp() *App {
 		dataDir:      dataDir,
 		pm:           process.NewManager(),
 		store:        store.NewStore(dataDir),
-		logHub:       logging.NewStreamHub(100),
 		loggers:      make(map[string]*ProcessLogger),
 		autoStartMgr: service.NewAutoStartManager(AppName, AppDisplayName),
 		wslMgr:       service.NewWSLManager(),
@@ -138,6 +167,11 @@ func (a *App) startup(ctx context.Context) {
 	os.MkdirAll(logDir, 0755)
 	// Initialize system logger
 	a.systemLogger = logging.NewSystemLogger(a.dataDir)
+	// A broken client.json is resolved before any logger exists (the data
+	// directory is needed to create one), so its notice is written here.
+	if notice := platform.DataDirNotice(); notice != "" {
+		a.LogSystemError("startup", notice)
+	}
 	// Route the Wails framework logger into the same system log file.
 	if a.wailsLogger != nil {
 		a.wailsLogger.SetSink(func(level, message string) {
@@ -146,8 +180,8 @@ func (a *App) startup(ctx context.Context) {
 	}
 	// Set up log callback for process manager
 	a.pm.SetLogCallback(func(processID, stream, line string) {
-		logger, ok := a.loggers[processID]
-		if !ok {
+		logger := a.loggerFor(processID)
+		if logger == nil {
 			return
 		}
 
@@ -157,10 +191,8 @@ func (a *App) startup(ctx context.Context) {
 			Line:      line,
 		}
 
-		// Store in memory hub
-		logger.hub.Push(entry)
-
-		// Store in rolling file
+		// The log window reads the rolling files directly, so this is the only
+		// place a line is stored.
 		logger.store.Append(entry)
 	})
 
@@ -174,16 +206,16 @@ func (a *App) startup(ctx context.Context) {
 
 	
 
+	// Repair IDs that collide before registering anything: two definitions sharing
+	// an ID would let one take over the other's manager entry and log directory.
+	a.repairProcessIDs()
+
 	// Register saved processes
 	for _, def := range a.config.Processes {
 		a.pm.Register(def)
 
 		// Create logger for this process
-		processLogDir := filepath.Join(logDir, def.ID)
-		a.loggers[def.ID] = &ProcessLogger{
-			store: logging.NewRollingStore(processLogDir, a.config.MaxLogLines, a.config.MaxLogFiles),
-			hub:   logging.NewStreamHub(100),
-		}
+		a.setLogger(def.ID, a.newProcessLogger(def.ID))
 
 		// Auto-start processes if configured
 		if def.AutoStart {
@@ -218,34 +250,31 @@ func (a *App) AddProcess(def process.Definition) error {
 	a.processMu.Lock()
 	defer a.processMu.Unlock()
 
-	// Generate ID if not provided
-	if def.ID == "" {
-		def.ID = fmt.Sprintf("proc-%d", len(a.config.Processes)+1)
-	}
-
-	// Set default restart policy if not provided
-	if def.RestartPolicy == "" {
-		def.RestartPolicy = process.RestartOnFailure
-	}
-
-	// Register with process manager
-	a.pm.Register(def)
-
-	// Create logger for this process
-	logDir := filepath.Join(a.dataDir, a.config.LogDir, def.ID)
-	a.loggers[def.ID] = &ProcessLogger{
-		store: logging.NewRollingStore(logDir, a.config.MaxLogLines, a.config.MaxLogFiles),
-		hub:   logging.NewStreamHub(100),
-	}
-
-	// Add to config and persist through the single write path so the change is
-	// broadcast to the frontend.
-	cfg := a.config
-	cfg.Processes = append(cfg.Processes, def)
-	if err := a.applyConfig(cfg, originGUI); err != nil {
+	// Allocate the ID and append the definition under the config lock: the used
+	// set and the append have to come from the same snapshot, otherwise two
+	// writers can agree on the same number. assignUniqueID keeps a supplied ID
+	// that is still free and otherwise picks the lowest free proc-N, the same
+	// rule the import path uses.
+	added := def
+	if err := a.patchConfig(func(cfg *config.AppConfig) {
+		assignUniqueID(&added, usedProcessIDs(*cfg))
+		if added.RestartPolicy == "" {
+			added.RestartPolicy = process.RestartOnFailure
+		}
+		cfg.Processes = append(cfg.Processes, added)
+	}, originGUI); err != nil {
 		a.LogSystemError("AddProcess", fmt.Sprintf("Failed to save config after adding process %s: %v", def.Name, err))
 		return err
 	}
+
+	// Register only after the definition is persisted: a write that failed leaves
+	// nothing behind, instead of a process the list cannot show and the UI cannot
+	// remove again.
+	a.pm.Register(added)
+
+	// Create logger for this process
+	a.setLogger(added.ID, a.newProcessLogger(added.ID))
+
 	a.notifyProcessesChanged()
 	return nil
 }
@@ -253,34 +282,41 @@ func (a *App) AddProcess(def process.Definition) error {
 // RemoveProcess removes a process by ID
 func (a *App) RemoveProcess(id string) error {
 	defer a.recoverPanic("RemoveProcess")
-	// Stop the process first
-	err := a.pm.Stop(id)
-	if err != nil {
+	// Stop the process first. A child that cannot be stopped keeps the entry: it
+	// must stay tracked instead of becoming an orphan nothing can kill.
+	if err := a.pm.Stop(id); err != nil {
 		a.LogSystemError("RemoveProcess", fmt.Sprintf("Failed to stop process %s: %v", id, err))
+		return err
 	}
 
 	// Unregister from process manager
-	a.pm.Unregister(id)
-
-	// Remove from config (lock only the read-modify-write of the config)
-	a.processMu.Lock()
-	cfg := a.config
-	newProcesses := make([]process.Definition, 0, len(cfg.Processes))
-	for _, p := range cfg.Processes {
-		if p.ID != id {
-			newProcesses = append(newProcesses, p)
-		}
+	if err := a.pm.Unregister(id); err != nil {
+		a.LogSystemError("RemoveProcess", fmt.Sprintf("Failed to unregister process %s: %v", id, err))
+		return err
 	}
-	cfg.Processes = newProcesses
 
-	// Remove logger
-	delete(a.loggers, id)
-	a.processMu.Unlock()
-
-	if err := a.applyConfig(cfg, originGUI); err != nil {
+	// Remove from config through the single write path: the read-modify-write
+	// stays under the config lock, so a concurrent settings write keeps its field.
+	a.processMu.Lock()
+	err := a.patchConfig(func(cfg *config.AppConfig) {
+		remaining := make([]process.Definition, 0, len(cfg.Processes))
+		for _, p := range cfg.Processes {
+			if p.ID != id {
+				remaining = append(remaining, p)
+			}
+		}
+		cfg.Processes = remaining
+	}, originGUI)
+	if err != nil {
+		a.processMu.Unlock()
 		a.LogSystemError("RemoveProcess", fmt.Sprintf("Failed to save config after removing process %s: %v", id, err))
 		return err
 	}
+
+	// Remove logger
+	a.removeLogger(id)
+	a.processMu.Unlock()
+
 	a.notifyProcessesChanged()
 	return nil
 }
@@ -288,31 +324,36 @@ func (a *App) RemoveProcess(id string) error {
 // UpdateProcess updates a process configuration
 func (a *App) UpdateProcess(id string, def process.Definition) error {
 	defer a.recoverPanic("UpdateProcess")
-	// Stop the process first (kept outside the lock: it can block for seconds)
-	err := a.pm.Stop(id)
-	if err != nil {
+	// Stop the process first (kept outside the lock: it can block for seconds).
+	// Re-registering while the old child still runs would replace the entry under
+	// a live run loop, so a stop that could not be confirmed aborts the update.
+	if err := a.pm.Stop(id); err != nil {
 		a.LogSystemError("UpdateProcess", fmt.Sprintf("Failed to stop process %s: %v", id, err))
+		return err
 	}
 
-	// Update in config
+	// Update in config through the single write path, keeping the read-modify-write
+	// under the config lock so a concurrent settings write keeps its field.
+	updated := def
+	updated.ID = id // Preserve the ID
 	a.processMu.Lock()
-	cfg := a.config
-	for i, p := range cfg.Processes {
-		if p.ID == id {
-			def.ID = id // Preserve the ID
-			cfg.Processes[i] = def
-			break
+	err := a.patchConfig(func(cfg *config.AppConfig) {
+		for i, p := range cfg.Processes {
+			if p.ID == id {
+				cfg.Processes[i] = updated
+				break
+			}
 		}
-	}
+	}, originGUI)
 	a.processMu.Unlock()
-
-	// Re-register with process manager
-	a.pm.Register(def)
-
-	if err := a.applyConfig(cfg, originGUI); err != nil {
+	if err != nil {
 		a.LogSystemError("UpdateProcess", fmt.Sprintf("Failed to save config after updating process %s: %v", id, err))
 		return err
 	}
+
+	// Re-register with process manager
+	a.pm.Register(updated)
+
 	a.notifyProcessesChanged()
 	return nil
 }
@@ -322,17 +363,22 @@ func (a *App) UpdateProcess(id string, def process.Definition) error {
 func (a *App) SetProcessAutoStart(id string, enabled bool) error {
 	defer a.recoverPanic("SetProcessAutoStart")
 	a.processMu.Lock()
-	cfg := a.config
 	found := false
-	for i, p := range cfg.Processes {
-		if p.ID == id {
-			p.AutoStart = enabled
-			cfg.Processes[i] = p
-			found = true
-			break
+	err := a.patchConfig(func(cfg *config.AppConfig) {
+		for i, p := range cfg.Processes {
+			if p.ID == id {
+				p.AutoStart = enabled
+				cfg.Processes[i] = p
+				found = true
+				break
+			}
 		}
-	}
+	}, originGUI)
 	a.processMu.Unlock()
+	if err != nil {
+		a.LogSystemError("SetProcessAutoStart", fmt.Sprintf("Failed to save config after updating auto-start for process %s: %v", id, err))
+		return err
+	}
 	if !found {
 		return fmt.Errorf("process %s not found", id)
 	}
@@ -342,10 +388,6 @@ func (a *App) SetProcessAutoStart(id string, enabled bool) error {
 		return err
 	}
 
-	if err := a.applyConfig(cfg, originGUI); err != nil {
-		a.LogSystemError("SetProcessAutoStart", fmt.Sprintf("Failed to save config after updating auto-start for process %s: %v", id, err))
-		return err
-	}
 	a.notifyProcessesChanged()
 	return nil
 }
@@ -398,16 +440,6 @@ func (a *App) notifyProcessesChanged() {
 func (a *App) ListProcesses() []process.Snapshot {
 	defer a.recoverPanic("ListProcesses")
 	return a.pm.List()
-}
-
-// GetProcessLogs returns logs for a specific process
-func (a *App) GetProcessLogs(id string) []logging.Entry {
-	defer a.recoverPanic("GetProcessLogs")
-	logger, ok := a.loggers[id]
-	if !ok {
-		return []logging.Entry{}
-	}
-	return logger.hub.Snapshot()
 }
 
 // GetConfig returns the current configuration
@@ -768,7 +800,7 @@ var appConfig = struct {
 	Name:            "ProcHub",
 	Title:           "ProcHub",
 	Slogan:          "Manage processes easily",
-	Version:         "0.9.0-beta.1",
+	Version:         "0.9.0",
 	Website:         baseURL,
 	WebsiteGithub:   "https://github.com/modstart-lib/prochub",
 	WebsiteGitee:    "https://gitee.com/modstart-lib/prochub",
@@ -789,12 +821,20 @@ func (a *App) getDeviceUUID() string {
 
 	// Generate new UUID
 	newUUID := uuid.New().String()
-	a.config.DeviceUUID = newUUID
 
-	// Persist through the single write path.
-	_ = a.applyConfig(a.config, originGUI)
+	// Persist through the single write path, keeping the read-modify-write under
+	// the config lock: assigning a new snapshot here would drop a process added
+	// concurrently. A caller that never persisted keeps the value it asked for.
+	chosen := newUUID
+	_ = a.patchConfig(func(cfg *config.AppConfig) {
+		if cfg.DeviceUUID != "" {
+			chosen = cfg.DeviceUUID
+			return
+		}
+		cfg.DeviceUUID = newUUID
+	}, originGUI)
 
-	return newUUID
+	return chosen
 }
 
 // getPlatform returns the current platform name
@@ -918,9 +958,15 @@ func (a *App) SendAnalytics(events []AnalyticsEvent) {
 // SaveLogsToFile opens a save dialog and saves logs to the selected file
 func (a *App) SaveLogsToFile(processName string, content string) error {
 	defer a.recoverPanic("SaveLogsToFile")
+	return a.saveTextWithDialog(fmt.Sprintf("%s-logs.txt", processName), content)
+}
+
+// saveTextWithDialog asks for a destination and writes content there. It is
+// shared by the log window export and the feedback attachment.
+func (a *App) saveTextWithDialog(defaultFilename string, content string) error {
 	filePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Save Logs",
-		DefaultFilename: fmt.Sprintf("%s-logs.txt", processName),
+		DefaultFilename: defaultFilename,
 		Filters: []runtime.FileFilter{
 			{DisplayName: "Text Files", Pattern: "*.txt"},
 			{DisplayName: "All Files", Pattern: "*.*"},

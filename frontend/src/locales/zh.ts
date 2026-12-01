@@ -82,6 +82,7 @@ export default {
       stopped: '已停止',
       errored: '失败',
       starting: '启动中',
+      stopping: '停止中',
     },
     restartPolicies: {
       always: '始终重启',
@@ -161,8 +162,8 @@ export default {
     quitBlocked: '仍有 {count} 个进程正在运行：{names}。请先停止所有进程后再退出。',
   },
   logs: {
-    title: '日志流',
-    subtitle: '滚动查看 stdout/stderr。',
+    title: '进程日志',
+    subtitle: '读取磁盘上保留的历史，可向前翻页。',
     stream: '实时流',
     autoScroll: '自动滚动',
     lines: '行',
@@ -172,6 +173,11 @@ export default {
     download: '下载日志',
     errorLabel: '错误：',
     lineCount: '共 {count} 行',
+    loadedCount: '已加载 {count} 行',
+    loadEarlier: '加载更早',
+    loadingEarlier: '加载中…',
+    reachedStart: '已到最早',
+    rotatedReloaded: '日志已轮转，已重新加载最近日志',
     empty: '暂无日志',
   },
   settings: {
@@ -181,6 +187,8 @@ export default {
     about: '关于',
     aboutDesc: 'ProcHub - 跨平台进程管理工具',
     feedback: '工单反馈',
+    feedbackAttachLogs: '附带进程日志',
+    feedbackAttachLogsDesc: '每进程最近 200 行；系统日志始终随工单发送',
     group: {
       appearance: '外观',
       startup: '启动',

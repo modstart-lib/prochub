@@ -139,6 +139,8 @@ func statusText(status process.Status) string {
 		return "运行中"
 	case process.StatusStarting:
 		return "启动中"
+	case process.StatusStopping:
+		return "停止中"
 	case process.StatusErrored:
 		return "异常"
 	default:

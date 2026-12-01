@@ -37,8 +37,10 @@ const loadingProcessId = ref<string | null>(null)
 // flat view keeps every card in a fixed slot so nothing jumps on start/stop.
 const groupByStatus = ref(localStorage.getItem(GROUP_BY_STATUS_KEY) !== '0')
 
-// Active processes cover both running and the transient starting state.
-const isActiveStatus = (status: ProcessStatus) => status === 'running' || status === 'starting'
+// Active processes cover running, the transient starting state, and stopping
+// (a stopping process still holds its child).
+const isActiveStatus = (status: ProcessStatus) =>
+  status === 'running' || status === 'starting' || status === 'stopping'
 
 // Filter tabs shown in the toolbar, each with its own live count.
 const statusFilterDefs: Array<{ value: StatusFilter; match: (status: ProcessStatus) => boolean }> = [
@@ -208,7 +210,7 @@ const openEditModal = (process: ProcessItem) => {
 const handleStart = async (process: ProcessItem) => {
   loadingProcessId.value = process.id
   try {
-    if (process.status === 'running' || process.status === 'starting') {
+    if (process.status === 'running' || process.status === 'starting' || process.status === 'stopping') {
       await appStore.stopProcess(process.id)
       message.success(appStore.t('messages.processStopped'))
     } else {

@@ -5,7 +5,7 @@ import { process as ProcessModels } from '../../wailsjs/go/models'
 import { i18n } from '../plugins/i18n'
 import { trackError } from '../services/analytics'
 
-export type ProcessStatus = 'running' | 'stopped' | 'errored' | 'starting'
+export type ProcessStatus = 'running' | 'stopped' | 'errored' | 'starting' | 'stopping'
 
 export interface ProcessItem {
   id: string
@@ -22,6 +22,36 @@ export interface ProcessItem {
   pid: number
   restarts: number
   lastError: string
+}
+
+// One line of process output read from the log files. Raw marks a record that
+// does not follow the stored "time stream text" format and must be shown as-is.
+export interface ProcessLogEntry {
+  file: string
+  offset: number
+  timestamp: string
+  stream: string
+  line: string
+  raw: boolean
+}
+
+// A cursor points right after a newline in one log file.
+export interface ProcessLogCursor {
+  file: string
+  offset: number
+}
+
+export interface ProcessLogsPage {
+  entries: ProcessLogEntry[]
+  start: ProcessLogCursor
+  end: ProcessLogCursor
+  hasMore: boolean
+}
+
+export interface ProcessLogsDelta {
+  entries: ProcessLogEntry[]
+  end: ProcessLogCursor
+  stale: boolean
 }
 
 // How same-name processes are treated when importing a process file.
@@ -70,7 +100,6 @@ export const useAppStore = defineStore('app', () => {
   const autoStart = ref(false)
   const autoStartWSL = ref(false)
   const processes = ref<ProcessItem[]>([])
-  const logs = ref<string[]>([])
 
   const t = (key: string, params?: Record<string, unknown>) => i18n.global.t(key, params || {})
 
@@ -280,31 +309,38 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  // Load logs for a specific process
-  const loadProcessLogs = async (id: string) => {
-    try {
-      const entries = await AppAPI.GetProcessLogs(id)
-      logs.value = entries.map((entry: any) => {
-        const date = new Date(entry.timestamp)
-        const timestamp = date.toLocaleString('zh-CN', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: false
-        })
-        return `[${timestamp}] ${entry.stream}: ${entry.line}`
-      })
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error)
-      trackError(`Failed to load logs: ${errorMsg}`)
-      console.error('Failed to load logs:', error)
-    }
+  // Logs live on disk now: the backend returns pages with cursors, and the
+  // modal owns the loaded window instead of copying a snapshot out of the store.
+  const loadProcessLogs = async (id: string, limit = 1000): Promise<ProcessLogsPage> => {
+    return await AppAPI.GetProcessLogs(id, limit) as unknown as ProcessLogsPage
   }
 
-  const runningCount = computed(() => processes.value.filter((item) => item.status === 'running').length)
+  const loadEarlierProcessLogs = async (
+    id: string,
+    file: string,
+    offset: number,
+    limit = 1000
+  ): Promise<ProcessLogsPage> => {
+    return await AppAPI.GetEarlierProcessLogs(id, file, offset, limit) as unknown as ProcessLogsPage
+  }
+
+  const pollProcessLogs = async (
+    id: string,
+    file: string,
+    offset: number
+  ): Promise<ProcessLogsDelta> => {
+    return await AppAPI.GetProcessLogsSince(id, file, offset) as unknown as ProcessLogsDelta
+  }
+
+  const saveProcessLogs = async (id: string, processName: string) => {
+    await AppAPI.SaveProcessLogsToFile(id, processName)
+  }
+
+  // A stopping process still holds its child, so it counts as running until the
+  // backend reports it stopped.
+  const runningCount = computed(
+    () => processes.value.filter((item) => item.status === 'running' || item.status === 'stopping').length
+  )
   const stoppedCount = computed(() => processes.value.filter((item) => item.status === 'stopped').length)
   const failedCount = computed(() => processes.value.filter((item) => item.status === 'errored').length)
 
@@ -332,7 +368,6 @@ export const useAppStore = defineStore('app', () => {
     autoStart,
     autoStartWSL,
     processes,
-    logs,
     runningCount,
     stoppedCount,
     failedCount,
@@ -352,6 +387,9 @@ export const useAppStore = defineStore('app', () => {
     stopProcess,
     restartProcess,
     loadProcessLogs,
+    loadEarlierProcessLogs,
+    pollProcessLogs,
+    saveProcessLogs,
     exportProcesses,
     selectProcessImportFile,
     previewProcessImport,
