@@ -104,7 +104,7 @@ func (b *blockedApp) RunningProcessNames() []string {
 // would let the window close handler exit), and it must warn the frontend.
 func TestQuitAppBlockedWhileRunning(t *testing.T) {
 	app := &fakeTrayApp{running: []string{"web", "worker"}}
-	tray := NewTrayManager(app, nil, nil)
+	tray := NewTrayManager(app, nil, nil, nil)
 
 	tray.quitApp()
 
@@ -123,7 +123,7 @@ func TestQuitAppBlockedWhileRunning(t *testing.T) {
 // which is what identified the quit path in user reports.
 func TestQuitAppLogsRequest(t *testing.T) {
 	app := &fakeTrayApp{running: []string{"web"}}
-	tray := NewTrayManager(app, nil, nil)
+	tray := NewTrayManager(app, nil, nil, nil)
 
 	tray.quitApp()
 
@@ -137,7 +137,7 @@ func TestQuitAppLogsRequest(t *testing.T) {
 func TestRunningNamesTimesOut(t *testing.T) {
 	app := &blockedApp{release: make(chan struct{})}
 	defer close(app.release)
-	tray := NewTrayManager(app, nil, nil)
+	tray := NewTrayManager(app, nil, nil, nil)
 
 	start := time.Now()
 	names, ok := tray.runningNames(20 * time.Millisecond)
@@ -152,7 +152,7 @@ func TestRunningNamesTimesOut(t *testing.T) {
 
 func TestRunningNames(t *testing.T) {
 	app := &fakeTrayApp{running: []string{"web"}}
-	tray := NewTrayManager(app, nil, nil)
+	tray := NewTrayManager(app, nil, nil, nil)
 
 	names, ok := tray.runningNames(time.Second)
 
@@ -165,7 +165,7 @@ func TestRunningNames(t *testing.T) {
 // ran, so a user's log file reads as a timeline instead of a shuffled set.
 func TestQuitLogOrder(t *testing.T) {
 	app := &fakeTrayApp{running: []string{"web"}}
-	tray := NewTrayManager(app, nil, nil)
+	tray := NewTrayManager(app, nil, nil, nil)
 
 	tray.quitApp()
 
@@ -199,7 +199,7 @@ func TestTrayLabels(t *testing.T) {
 	}
 	for _, tc := range tests {
 		app := &fakeTrayApp{locale: tc.locale}
-		tray := NewTrayManager(app, nil, nil)
+		tray := NewTrayManager(app, nil, nil, nil)
 		show, quit := tray.getLocalizedLabels()
 		if show != tc.show || quit != tc.quit {
 			t.Errorf("locale %q labels = %q / %q, want %q / %q", tc.locale, show, quit, tc.show, tc.quit)
@@ -210,6 +210,6 @@ func TestTrayLabels(t *testing.T) {
 // TestLogSystemWithoutApp guards the nil-app path used before Startup wired the
 // App into the tray manager.
 func TestLogSystemWithoutApp(t *testing.T) {
-	tray := NewTrayManager(nil, nil, nil)
+	tray := NewTrayManager(nil, nil, nil, nil)
 	tray.logSystem("no app yet")
 }

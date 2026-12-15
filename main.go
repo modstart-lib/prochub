@@ -30,6 +30,9 @@ var icon []byte
 //go:embed build/trayicon.png
 var trayIcon []byte
 
+//go:embed build/trayicon_white.png
+var trayIconWhite []byte
+
 //go:embed build/trayicon_windows.ico
 var trayIconWindows []byte
 
@@ -94,7 +97,7 @@ func wrapStartup(app *App) func(ctx context.Context) {
 		runtime.WindowShow(ctx)
 
 		// Initialize and start system tray after Wails is ready
-		trayManager = platform.NewTrayManager(app, trayIcon, trayIconWindows)
+		trayManager = platform.NewTrayManager(app, trayIcon, trayIconWindows, trayIconWhite)
 		go trayManager.Run()
 	}
 }

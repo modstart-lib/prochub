@@ -50,6 +50,7 @@ type AppRef interface {
 type TrayManager struct {
 	app             AppRef
 	trayIcon        []byte
+	trayIconWhite   []byte
 	trayIconWindows []byte
 	mShow           *systray.MenuItem
 	mQuit           *systray.MenuItem
@@ -63,10 +64,11 @@ type TrayManager struct {
 }
 
 // NewTrayManager creates a new TrayManager
-func NewTrayManager(app AppRef, trayIcon []byte, trayIconWindows []byte) *TrayManager {
+func NewTrayManager(app AppRef, trayIcon []byte, trayIconWindows []byte, trayIconWhite []byte) *TrayManager {
 	t := &TrayManager{
 		app:             app,
 		trayIcon:        trayIcon,
+		trayIconWhite:   trayIconWhite,
 		trayIconWindows: trayIconWindows,
 		logCh:           make(chan string, 128),
 	}
@@ -157,14 +159,10 @@ func (t *TrayManager) logSystemSync(format string, args ...interface{}) {
 
 // onReady is called when systray is ready
 func (t *TrayManager) onReady() {
-	// Use different tray icons for different platforms
-	// macOS: Black template icon (transparent background)
-	// Windows: Colored ICO format icon
-	if goruntime.GOOS == "windows" {
-		systray.SetIcon(t.trayIconWindows)
-	} else {
-		systray.SetIcon(t.trayIcon)
-	}
+	// macOS uses a template image that follows the menu bar appearance,
+	// Windows uses the colored ICO, Linux picks the dark/light glyph that
+	// contrasts with the desktop panel.
+	t.applyTrayIcon()
 	systray.SetTooltip("ProcHub - Process Manager")
 
 	// On Windows a left click on the tray icon shows the main window while a
