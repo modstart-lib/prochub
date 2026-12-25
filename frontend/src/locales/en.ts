@@ -33,6 +33,7 @@ export default {
     search: 'Search...',
     delete: 'Delete',
     confirm: 'Confirm',
+    feedback: 'Feedback',
   },
   tabs: {
     basic: 'Basic',

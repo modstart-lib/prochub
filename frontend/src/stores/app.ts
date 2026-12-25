@@ -100,6 +100,11 @@ export const useAppStore = defineStore('app', () => {
   const autoStart = ref(false)
   const autoStartWSL = ref(false)
   const processes = ref<ProcessItem[]>([])
+  // Feedback ticket URL from backend app config; empty hides feedback entries.
+  const feedbackUrl = ref('')
+  // Shared feedback modal state: the single modal lives in App.vue and both
+  // the sidebar entry and the settings entry open it.
+  const feedbackModalOpen = ref(false)
 
   const t = (key: string, params?: Record<string, unknown>) => i18n.global.t(key, params || {})
 
@@ -344,6 +349,18 @@ export const useAppStore = defineStore('app', () => {
   const stoppedCount = computed(() => processes.value.filter((item) => item.status === 'stopped').length)
   const failedCount = computed(() => processes.value.filter((item) => item.status === 'errored').length)
 
+  // Load the feedback page URL from backend app config. A failure keeps the
+  // feedback entry hidden instead of interrupting app startup.
+  const loadAppConfig = async () => {
+    try {
+      const config = await AppAPI.GetAppConfig()
+      feedbackUrl.value = config?.feedbackUrl || ''
+    } catch (error) {
+      feedbackUrl.value = ''
+      console.error('Failed to load app config:', error)
+    }
+  }
+
   // Initialize app settings from backend
   const initSettings = async () => {
     try {
@@ -368,6 +385,8 @@ export const useAppStore = defineStore('app', () => {
     autoStart,
     autoStartWSL,
     processes,
+    feedbackUrl,
+    feedbackModalOpen,
     runningCount,
     stoppedCount,
     failedCount,
@@ -377,6 +396,7 @@ export const useAppStore = defineStore('app', () => {
     applyTheme,
     applyConfig,
     t,
+    loadAppConfig,
     initSettings,
     loadProcesses,
     addProcess,

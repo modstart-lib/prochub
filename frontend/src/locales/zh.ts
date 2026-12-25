@@ -33,6 +33,7 @@ export default {
     search: '搜索...',
     delete: '删除',
     confirm: '确认',
+    feedback: '反馈',
   },
   tabs: {
     basic: '基础',

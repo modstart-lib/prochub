@@ -101,6 +101,16 @@ body {
   gap: 8px;
 }
 
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(226, 232, 240, 0.6);
+}
+
+.dark .sidebar-footer {
+  border-top-color: rgba(51, 65, 85, 0.6);
+}
+
 /* Sidebar navigation built on Ant Button, kept visually as a vertical tab. */
 .tab-button.ant-btn {
   display: flex;
@@ -122,7 +132,8 @@ body {
 
 .tab-button.ant-btn:hover {
   background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  /* Darker emerald keeps small hover text readable (≥4.5:1) on the tint. */
+  color: #047857;
 }
 
 .tab-button.ant-btn.active {

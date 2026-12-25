@@ -685,8 +685,10 @@ func (a *App) recoverPanic(name string) {
 	}
 }
 
-// GetSystemLogs returns system logs from the last 24 hours
-func (a *App) GetSystemLogs() (string, error) {
+// GetSystemLogs returns system logs in the given local time range
+// ("YYYY-MM-DD HH:mm:ss"). Empty or invalid bounds fall back to the last 24
+// hours.
+func (a *App) GetSystemLogs(startTime string, endTime string) (string, error) {
 	defer a.recoverPanic("GetSystemLogs")
 	var logs strings.Builder
 
@@ -696,44 +698,38 @@ func (a *App) GetSystemLogs() (string, error) {
 		dataDir = platform.MustDataDir()
 	}
 	systemLogDir := logging.SystemLogDir(dataDir)
+	start, end := resolveSystemLogRange(startTime, endTime, time.Now())
 
 	logs.WriteString("=== Application System Logs ===\n")
 	if entries, err := os.ReadDir(systemLogDir); err == nil {
-		now := time.Now()
-		yesterday := now.Add(-24 * time.Hour)
-
 		totalSize := 0
-		maxSize := 500 * 1024 // Limit to 500KB of logs
+		maxSize := systemLogMaxBytes
 
 		for _, entry := range entries {
 			if entry.IsDir() {
 				continue
 			}
 
-			info, err := entry.Info()
+			filePath := filepath.Join(systemLogDir, entry.Name())
+			content, err := os.ReadFile(filePath)
 			if err != nil {
 				continue
 			}
-
-			// Only include logs from last 24 hours
-			if info.ModTime().After(yesterday) {
-				filePath := filepath.Join(systemLogDir, entry.Name())
-				content, err := os.ReadFile(filePath)
-				if err == nil {
-					if totalSize+len(content) > maxSize {
-						logs.WriteString(fmt.Sprintf("\n... (remaining logs truncated, limit %dKB reached)\n", maxSize/1024))
-						break
-					}
-					logs.WriteString(fmt.Sprintf("\n--- %s ---\n", entry.Name()))
-					logs.Write(content)
-					logs.WriteString("\n")
-					totalSize += len(content)
-				}
+			filtered := filterSystemLogContent(string(content), start, end)
+			if filtered == "" {
+				continue
 			}
+			section := fmt.Sprintf("\n--- %s ---\n%s", entry.Name(), filtered)
+			if totalSize+len(section) > maxSize {
+				logs.WriteString(fmt.Sprintf("\n... (remaining logs truncated, limit %dKB reached)\n", maxSize/1024))
+				break
+			}
+			logs.WriteString(section)
+			totalSize += len(section)
 		}
 
 		if totalSize == 0 {
-			logs.WriteString("No system logs found in the last 24 hours\n")
+			logs.WriteString("No system logs found in the selected time range\n")
 		}
 	} else {
 		logs.WriteString(fmt.Sprintf("Unable to read system logs directory: %v\n", err))

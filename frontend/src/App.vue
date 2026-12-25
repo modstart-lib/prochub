@@ -2,10 +2,11 @@
 import { ConfigProvider, theme } from 'ant-design-vue'
 import enUS from 'ant-design-vue/es/locale/en_US'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
-import { Cpu, Settings } from 'lucide-vue-next'
+import { Cpu, MessageSquare, Settings } from 'lucide-vue-next'
 import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue'
 import AppLogo from './components/AppLogo.vue'
 import AppQuitBlockedModal from './components/AppQuitBlockedModal.vue'
+import FeedbackTicketModal from './components/FeedbackTicketModal.vue'
 import UpdateDownloadModal from './components/UpdateDownloadModal.vue'
 import ProcessList from './views/Process.vue'
 import SettingsPage from './views/Setting.vue'
@@ -36,8 +37,8 @@ const onQuitBlocked = (data: { count: number; names: string[] }) => {
 
 // Track main page visit on mount
 onMounted(async () => {
-  // Initialize settings from backend
-  await appStore.initSettings()
+  // Initialize settings and app config (feedback URL) from backend
+  await Promise.all([appStore.initSettings(), appStore.loadAppConfig()])
 
   trackVisit('Main')
 
@@ -124,6 +125,7 @@ onMounted(async () => {
     return true
   })
   testActionSet('App.getConfig', () => AppAPI.GetConfig())
+  testActionSet('App.feedbackModal.isVisible', () => appStore.feedbackModalOpen)
 
   // ── 截图专用 action（prepare / cleanup）───────────────────────────────────
   
@@ -162,6 +164,7 @@ onUnmounted(() => {
     'App.quitBlocked.simulate',
     'App.quitBlocked.hide',
     'App.getConfig',
+    'App.feedbackModal.isVisible',
   ])
 })
 
@@ -212,6 +215,17 @@ const themeConfig = computed(() => ({
               <span class="tab-label">{{ appStore.t('settings.title') }}</span>
             </a-button>
           </div>
+          <div v-if="appStore.feedbackUrl" class="sidebar-footer">
+            <a-button
+              class="tab-button sidebar-feedback-button"
+              type="text"
+              block
+              @click="appStore.feedbackModalOpen = true"
+            >
+              <MessageSquare class="w-5 h-5" aria-hidden="true" />
+              <span class="tab-label">{{ appStore.t('actions.feedback') }}</span>
+            </a-button>
+          </div>
         </div>
 
         <!-- Main Content Area -->
@@ -231,6 +245,9 @@ const themeConfig = computed(() => ({
 
     <!-- 托盘退出被阻止：仍有进程在运行 -->
     <AppQuitBlockedModal v-model:open="quitBlockedVisible" :message="quitBlockedMessage" />
+
+    <!-- 工单反馈弹窗（侧边栏底部与设置页共用） -->
+    <FeedbackTicketModal v-model:open="appStore.feedbackModalOpen" :url="appStore.feedbackUrl" />
 
     <!-- 下载进度弹窗 / 后台下载指示 -->
     <UpdateDownloadModal />
